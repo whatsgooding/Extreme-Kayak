@@ -4,7 +4,7 @@ An arcade downhill run in the browser: shred a river in a kayak, launch off a
 waterfall, transform into a glider, fly through rings, then switch back for a
 splashdown on the lake at the finish.
 
-**Play:** https://whatsgooding.github.io/extreme-kayak/
+**Play:** https://whatsgooding.github.io/Extreme-Kayak/
 
 ## Controls
 
