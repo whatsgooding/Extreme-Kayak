@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Extreme Kayak</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="hud">
+      <div id="tl"><div id="score">0</div><div id="mult">x1.0</div></div>
+      <div id="tr"><div id="time">0.0s</div><div id="speed">0 km/h</div><div id="best">Best —</div></div>
+      <div id="mode" class="kayak">KAYAK</div>
+      <button id="restartBtn" title="Restart (R)">↻ Restart</button>
+      <div id="popups"></div>
+      <div id="prompt"></div>
+      <div id="countdown"></div>
+    </div>
+    <div id="title" class="overlay">
+      <h1>EXTREME KAYAK</h1>
+      <p class="tag">Shred the river. Launch the falls. Transform and fly.</p>
+      <table>
+        <tr><th></th><th>Keyboard</th><th>Gamepad</th></tr>
+        <tr><td>Steer</td><td>← → / A D</td><td>Left stick / D-pad</td></tr>
+        <tr><td>Paddle hard / dive</td><td>↑ / W</td><td>Stick up / RT</td></tr>
+        <tr><td>Brake / climb</td><td>↓ / S</td><td>Stick down / LT</td></tr>
+        <tr><td>Transform</td><td>Space</td><td>A</td></tr>
+        <tr><td>Barrel roll (glider)</td><td>Q / E</td><td>LB / RB</td></tr>
+        <tr><td>Restart</td><td>R</td><td>Start</td></tr>
+      </table>
+      <p class="tips">Hit gates, rapids and ramps on the river. Spin in the air with ← →.<br />
+        Transform right as you leave the waterfall for a <b>PERFECT</b> bonus, fly through rings,<br />
+        then switch back to kayak just before you hit the lake.</p>
+      <p class="start">Press <b>Space</b> / <b>A</b> or click to start</p>
+    </div>
+    <div id="results" class="overlay hidden"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
