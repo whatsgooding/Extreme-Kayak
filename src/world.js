@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import {
-  cx, waterY, groundH, rng, inLake, lakeDist,
+  cx, cxSlope, waterY, groundH, rng, inLake, lakeDist, baseY, trackY, section,
   RIVER_END, RIVER_HALF, LIP_Y, VALLEY_Y, LAKE, POOL, FINISH_S, COURSE_END,
+  SNOW_START, SNOW_HALF, ROAD_START, ROAD_END, ROAD_HALF,
 } from './course.js';
-import { makeRock, makeBuoy, makeRamp, makeRing } from './models.js';
+import { makeRock, makeBuoy, makeRamp, makeRing, makeTree, makeCone, makeFlag } from './models.js';
+
+const yawAt = (s) => Math.atan2(-cxSlope(s), 1);
 
 const lambert = (opts) => new THREE.MeshLambertMaterial({ flatShading: true, ...opts });
 
@@ -35,7 +38,7 @@ export function buildWorld(scene, features) {
   const col = new Float32Array(cols * rows * 3);
   const c = new THREE.Color();
   const grass = [new THREE.Color(0x6cc24a), new THREE.Color(0x4fa83d), new THREE.Color(0x8bd15a)];
-  const rock = new THREE.Color(0x8a8f9c), snow = new THREE.Color(0xf4f8ff), sand = new THREE.Color(0xd9c38a);
+  const rock = new THREE.Color(0x8a8f9c), snow = new THREE.Color(0xf4f8ff), sand = new THREE.Color(0xd9c38a), gravel = new THREE.Color(0x9c8f7a);
   for (let r = 0; r < rows; r++) {
     for (let q = 0; q < cols; q++) {
       const x = x0 + q * STEP, z = z0 - r * STEP, s = -z;
@@ -43,10 +46,15 @@ export function buildWorld(scene, features) {
       const i = (r * cols + q) * 3;
       pos[i] = x; pos[i + 1] = h; pos[i + 2] = z;
       const slope = Math.abs(groundH(x + 2, z) - h) + Math.abs(groundH(x, z - 2) - h);
-      const local = s < RIVER_END ? waterY(s) : VALLEY_Y;
+      const local = baseY(s);
       const d = Math.abs(x - cx(s));
-      if (h > local + 70 + Math.sin(x * 0.1) * 8) c.copy(snow);
+      const sec = section(s);
+      const snowy = sec === 'snow' || (s > SNOW_START - 60 && s < ROAD_START);
+      if (snowy && d < SNOW_HALF + 2) c.copy(snow);
+      else if (h > local + 70 + Math.sin(x * 0.1) * 8) c.copy(snow);
       else if (slope > 4.5) c.copy(rock);
+      else if (snowy) c.copy(snow);
+      else if (sec === 'road' && d < ROAD_HALF + 3) c.copy(gravel);
       else if ((s < RIVER_END && d < RIVER_HALF + 3) || lakeDist(x, s) < 1.08) c.copy(sand);
       else c.copy(grass[(q * 7 + r * 13) % 3]);
       col[i] = c.r; col[i + 1] = c.g; col[i + 2] = c.b;
@@ -76,7 +84,7 @@ export function buildWorld(scene, features) {
     const rad = 110 + R() * 80;
     const m = new THREE.Mesh(new THREE.ConeGeometry(rad, h, 6), mtnMat);
     const s = -100 + R() * (COURSE_END + 300);
-    m.position.set(side * (320 + R() * 220), VALLEY_Y + (s < RIVER_END ? 120 : 20) + h / 2, -s);
+    m.position.set(cx(s) + side * (320 + R() * 220), baseY(s) + 40 + h / 2, -s);
     m.rotation.y = R() * 3;
     scene.add(m);
     const cap = new THREE.Mesh(new THREE.ConeGeometry(rad * 0.25 + 1, h * 0.25, 6), capMat);
@@ -89,21 +97,21 @@ export function buildWorld(scene, features) {
   // Trees
   const trunkGeo = new THREE.CylinderGeometry(0.3, 0.4, 2, 5);
   const leafGeo = new THREE.ConeGeometry(2.2, 6, 6);
-  const N = 1400;
+  const N = 2400;
   const trunks = new THREE.InstancedMesh(trunkGeo, lambert({ color: 0x6b4226 }), N);
   const leaves = new THREE.InstancedMesh(leafGeo, lambert({ color: 0x2d6a4f }), N);
   const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), sc = new THREE.Vector3(), p3 = new THREE.Vector3();
   let n = 0;
-  for (let tries = 0; tries < 20000 && n < N; tries++) {
+  for (let tries = 0; tries < 40000 && n < N; tries++) {
     const s = -40 + R() * (COURSE_END - 40);
     const x = cx(s) + (R() * 2 - 1) * 180;
     const h = groundH(x, -s);
     const d = Math.abs(x - cx(s));
     if (s < RIVER_END && d < RIVER_HALF + 4) continue;
+    if (section(s) && d < (section(s) === 'snow' ? SNOW_HALF + 3 : ROAD_HALF + 5)) continue;
     if (lakeDist(x, s) < 1.15) continue;
     if (Math.hypot(x - POOL.x, s - POOL.s) < POOL.r * 1.2) continue;
-    const local = s < RIVER_END ? waterY(s) : VALLEY_Y;
-    if (h > local + 60) continue;
+    if (h > baseY(s) + 60) continue;
     if (Math.abs(groundH(x + 2, -s) - h) > 3) continue;
     const k = 0.7 + R() * 0.8;
     sc.set(k, k, k);
@@ -156,39 +164,128 @@ export function buildWorld(scene, features) {
     rg.computeVertexNormals();
   });
 
-  // Rapids: white chevrons on the water
-  const chevMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8 });
-  for (const rp of features.rapids) {
+  // Speed boosts: white chevrons on rapids, yellow arrows on road pads
+  const chevMats = {
+    rapids: new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8 }),
+    pad: new THREE.MeshBasicMaterial({ color: 0xffd60a, transparent: true, opacity: 0.9 }),
+  };
+  for (const bp of features.boosts) {
+    const surfY = (s) => (bp.kind === 'rapids' ? waterY(s) + 0.35 : trackY(s) + 0.08);
     for (let j = 0; j < 4; j++) {
-      const s = rp.s + j * (rp.len / 4);
+      const s = bp.s + j * (bp.len / 4);
       const g = new THREE.Shape();
-      g.moveTo(-2.5, 0); g.lineTo(0, -1.6); g.lineTo(2.5, 0); g.lineTo(2.5, 0.7); g.lineTo(0, -0.9); g.lineTo(-2.5, 0.7);
-      const m = new THREE.Mesh(new THREE.ShapeGeometry(g), chevMat);
+      const w = bp.kind === 'pad' ? 1.8 : 2.5;
+      g.moveTo(-w, 0); g.lineTo(0, -1.6); g.lineTo(w, 0); g.lineTo(w, 0.7); g.lineTo(0, -0.9); g.lineTo(-w, 0.7);
+      const m = new THREE.Mesh(new THREE.ShapeGeometry(g), chevMats[bp.kind]);
       m.rotation.x = -Math.PI / 2;
-      m.position.set(cx(s) + rp.off, waterY(s) + 0.35, -s);
+      m.rotation.z = yawAt(s);
+      m.position.set(cx(s) + bp.off, surfY(s), -s);
       scene.add(m);
-      animated.push((t) => { m.material.opacity = 0.55 + 0.35 * Math.sin(t * 8 - j); });
     }
   }
+  animated.push((t) => {
+    chevMats.rapids.opacity = 0.55 + 0.35 * Math.sin(t * 8);
+    chevMats.pad.opacity = 0.6 + 0.4 * Math.sin(t * 10);
+  });
 
-  // Rocks, gates, ramps
-  for (const rk of features.rocks) {
-    const m = makeRock(rk.r);
-    m.position.set(cx(rk.s) + rk.off, waterY(rk.s) + 0.2, -rk.s);
+  // Obstacles, gates, ramps
+  for (const ob of features.obstacles) {
+    const m = ob.kind === 'rock' ? makeRock(ob.r) : ob.kind === 'tree' ? makeTree(0.9) : makeCone();
+    const y = ob.kind === 'rock' ? waterY(ob.s) + 0.2 : trackY(ob.s);
+    m.position.set(cx(ob.s) + ob.off, y, -ob.s);
     scene.add(m);
   }
   for (const g of features.gates) {
-    const a = makeBuoy(0xe63946), b = makeBuoy(0x06d6a0);
-    a.position.set(cx(g.s) + g.off - g.w, waterY(g.s), -g.s);
-    b.position.set(cx(g.s) + g.off + g.w, waterY(g.s), -g.s);
+    const flag = g.kind === 'flag';
+    const a = flag ? makeFlag(0xe63946) : makeBuoy(0xe63946);
+    const b = flag ? makeFlag(0x4361ee) : makeBuoy(0x06d6a0);
+    const y = flag ? trackY(g.s) : waterY(g.s);
+    a.position.set(cx(g.s) + g.off - g.w, y, -g.s);
+    b.position.set(cx(g.s) + g.off + g.w, y, -g.s);
     scene.add(a, b);
   }
+  const rampLook = { log: [0x8d5a2b, 5, 1.6, 4], kicker: [0xe8f4ff, 7, 2.4, 7] };
   for (const rp of features.ramps) {
-    const m = makeRamp();
-    m.position.set(cx(rp.s) + rp.off, waterY(rp.s) - 0.3, -rp.s);
-    m.rotation.y = Math.atan2(-((cx(rp.s + 1) - cx(rp.s - 1)) / 2), 1);
-    m.rotation.x = Math.atan(0.15);
+    const m = makeRamp(...rampLook[rp.kind]);
+    const y = rp.kind === 'log' ? waterY(rp.s) - 0.3 : trackY(rp.s) - 0.1;
+    m.position.set(cx(rp.s) + rp.off, y, -rp.s);
+    m.rotation.order = 'YXZ';
+    m.rotation.y = yawAt(rp.s);
+    m.rotation.x = Math.atan(rp.kind === 'log' ? 0.15 : 0.3);
     scene.add(m);
+  }
+
+  // Road: asphalt ribbon with centre dashes and guard-rail posts
+  {
+    const RS = 2;
+    const rows = Math.ceil((ROAD_END - ROAD_START) / RS) + 1;
+    const p = new Float32Array(rows * 2 * 3);
+    const ix = [];
+    for (let r = 0; r < rows; r++) {
+      const s = Math.min(ROAD_END, ROAD_START + r * RS);
+      const yaw = yawAt(s);
+      const nx = Math.cos(yaw), nz = -Math.sin(yaw); // road's right-hand direction
+      for (let k = 0; k < 2; k++) {
+        const side = k ? 1 : -1;
+        const i = (r * 2 + k) * 3;
+        p[i] = cx(s) + nx * side * ROAD_HALF; p[i + 1] = trackY(s) + 0.02; p[i + 2] = -s + nz * side * ROAD_HALF;
+      }
+      if (r < rows - 1) { const a = r * 2; ix.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    }
+    const rg = new THREE.BufferGeometry();
+    rg.setAttribute('position', new THREE.BufferAttribute(p, 3));
+    rg.setIndex(ix);
+    rg.computeVertexNormals();
+    scene.add(new THREE.Mesh(rg, lambert({ color: 0x3d3d46, side: THREE.DoubleSide })));
+    const dashGeo = new THREE.BoxGeometry(0.25, 0.05, 3);
+    const n = Math.floor((ROAD_END - ROAD_START) / 8);
+    const dashes = new THREE.InstancedMesh(dashGeo, new THREE.MeshBasicMaterial({ color: 0xffd60a }), n);
+    const postGeo = new THREE.BoxGeometry(0.25, 1.1, 0.25);
+    const posts = new THREE.InstancedMesh(postGeo, lambert({ color: 0xdddddd }), n * 4);
+    const railGeo = new THREE.BoxGeometry(0.12, 0.3, 4.2);
+    const rails = new THREE.InstancedMesh(railGeo, lambert({ color: 0xc8ccd2 }), n * 4);
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    let pi = 0;
+    for (let i = 0; i < n; i++) {
+      const s = ROAD_START + i * 8 + 2;
+      const yaw = yawAt(s);
+      q.setFromAxisAngle(up, yaw);
+      m4.compose(v.set(cx(s), trackY(s) + 0.05, -s), q, one);
+      dashes.setMatrixAt(i, m4);
+      for (const ds of [0, 4]) {
+        const ss = s + ds;
+        const yw = yawAt(ss);
+        q.setFromAxisAngle(up, yw);
+        for (const side of [-1, 1]) {
+          const ox = Math.cos(yw) * side * (ROAD_HALF + 0.4), oz = -Math.sin(yw) * side * (ROAD_HALF + 0.4);
+          m4.compose(v.set(cx(ss) + ox, trackY(ss) + 0.55, -ss + oz), q, one);
+          posts.setMatrixAt(pi, m4);
+          m4.compose(v.set(cx(ss) + ox, trackY(ss) + 0.95, -ss + oz), q, one);
+          rails.setMatrixAt(pi, m4);
+          pi++;
+        }
+      }
+    }
+    posts.count = rails.count = pi;
+    scene.add(dashes, posts, rails);
+    // Road-end launch ramp
+    const ramp = makeRamp(0x6c757d, 10, 3, ROAD_HALF * 2);
+    ramp.position.set(cx(ROAD_END), trackY(ROAD_END - 0.01) - 0.05, -ROAD_END);
+    ramp.rotation.order = 'YXZ';
+    ramp.rotation.y = yawAt(ROAD_END - 1);
+    ramp.rotation.x = Math.atan(0.08);
+    scene.add(ramp);
+    // Signs where the snow meets the road
+    for (const side of [-1, 1]) {
+      const sign = new THREE.Group();
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 5), lambert({ color: 0x666666 }));
+      pole.position.y = 2.5;
+      const board = new THREE.Mesh(new THREE.BoxGeometry(3, 1.6, 0.2), lambert({ color: 0xffd60a }));
+      board.position.y = 5;
+      sign.add(pole, board);
+      sign.position.set(cx(ROAD_START) + side * (ROAD_HALF + 3), trackY(ROAD_START), -ROAD_START);
+      scene.add(sign);
+    }
   }
 
   // Waterfall: a scrolling striped sheet falling off the lip
@@ -291,7 +388,7 @@ export function buildWorld(scene, features) {
 
   // Clouds
   const cloudMat = lambert({ color: 0xffffff, emissive: 0x9aa4b0, transparent: true, opacity: 0.95 });
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < 44; i++) {
     const g = new THREE.Group();
     for (let j = 0; j < 4; j++) {
       const b = new THREE.Mesh(new THREE.IcosahedronGeometry(8 + R() * 8, 0), cloudMat);
@@ -299,7 +396,7 @@ export function buildWorld(scene, features) {
       g.add(b);
     }
     const s = R() * COURSE_END;
-    g.position.set(cx(s) + (R() * 2 - 1) * 250, LIP_Y + 60 + R() * 80, -s);
+    g.position.set(cx(s) + (R() * 2 - 1) * 250, baseY(s) + 90 + R() * 80, -s);
     scene.add(g);
   }
 

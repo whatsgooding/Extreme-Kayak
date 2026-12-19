@@ -12,6 +12,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #8fd3ff; fon
 #mode { position: absolute; bottom: 22px; left: 20px; font-size: 22px; font-weight: 900; padding: 6px 14px; border-radius: 10px; }
 #mode.kayak { background: #ff5a1fcc; }
 #mode.glider { background: #2ec4b6cc; }
+#mode.ski { background: #4361eecc; }
+#mode.wheels { background: #7b2cbfcc; }
 #restartBtn { position: absolute; top: 14px; right: 20px; pointer-events: auto; font: 700 15px inherit; font-family: inherit; color: #fff; background: #0005; border: 2px solid #fff8; border-radius: 8px; padding: 5px 12px; cursor: pointer; }
 #restartBtn:hover { background: #0008; }
 #prompt { position: absolute; bottom: 90px; width: 100%; text-align: center; font-size: 30px; font-weight: 900; color: #ffd60a; animation: pulse 0.6s infinite alternate; }

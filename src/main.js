@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import './style.css';
 import {
-  cx, riverYaw, waterY, groundH, buildFeatures, inLake, lakeDist,
-  RIVER_END, RIVER_HALF, LAKE, POOL, FINISH_S, VALLEY_Y,
+  cx, trackYaw, trackY, groundH, buildFeatures, inLake, lakeDist, section, halfWidth, surfaceAt, baseY,
+  RIVER_END, LAKE, POOL, FINISH_S, VALLEY_Y, ROAD_START, ROAD_END, SNOW_START, SNOW_Y, PAR_TIME, MODE_FOR,
 } from './course.js';
 import { buildWorld } from './world.js';
 import { makeCraft } from './models.js';
@@ -13,7 +13,16 @@ import { initAudio, setAmbience, sfx } from './audio.js';
 const G = 25;                 // gravity
 const GLIDE_BASE_PITCH = -0.14;
 const STALL_SPEED = 16;
-const PAR_TIME = 75;          // seconds; faster finishes earn a time bonus
+const MODE_LABEL = { kayak: 'KAYAK', glider: 'GLIDER', ski: 'SKIS', wheels: 'WHEELS' };
+const MODE_IDX = { kayak: 0, glider: 1, ski: 2, wheels: 3 };
+const MODES = ['kayak', 'glider', 'ski', 'wheels'];
+// Handling per ground surface: cruise speed, extra speed when pushing, steering rate, how hard the track pulls you along
+const HANDLING = {
+  water: { base: 20, push: 10, steer: 1.9, align: 0.8, brake: 8 },
+  snow: { base: 33, push: 8, steer: 2.5, align: 0.25, brake: 10 },
+  road: { base: 36, push: 12, steer: 1.8, align: 0.7, brake: 14 },
+  lake: { base: 6, push: 10, steer: 1.9, align: 0, brake: 3 },
+};
 
 // ---------- Renderer / scene ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -58,7 +67,7 @@ const pPos = new Float32Array(PMAX * 3);
 const pCol = new Float32Array(PMAX * 3);
 pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
 pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
-const parts = new THREE.Points(pGeo, new THREE.PointsMaterial({ size: 0.35, vertexColors: true, transparent: true, opacity: 0.9 }));
+const parts = new THREE.Points(pGeo, new THREE.PointsMaterial({ size: 0.25, vertexColors: true, transparent: true, opacity: 0.9 }));
 parts.frustumCulled = false;
 scene.add(parts);
 const pv = Array.from({ length: PMAX }, () => ({ v: new THREE.Vector3(), life: 0 }));
@@ -102,7 +111,7 @@ function popup(text, cls = '') {
 }
 
 // ---------- Best run + ghost ----------
-const BEST_KEY = 'extreme-kayak-best-v1';
+const BEST_KEY = 'extreme-kayak-best-v2';
 let best = null;
 try { best = JSON.parse(localStorage.getItem(BEST_KEY)); } catch { best = null; }
 function showBest() { hud.best.textContent = best ? `Best ${Math.round(best.score)}` : 'Best —'; }
@@ -119,30 +128,32 @@ const camLook = new THREE.Vector3();
 function newRun() {
   for (const g of features.gates) g.hit = false;
   for (const r of features.rings) { r.hit = false; r.mesh.visible = true; }
+  for (const t of features.thermals) t.shown = false;
   const s = 0;
   game = {
     mode: 'kayak',          // kayak | glider
-    state: 'water',         // water | air | lake
-    pos: new THREE.Vector3(cx(s), waterY(s), -s),
+    state: 'ground',        // ground | air | lake
+    pos: new THREE.Vector3(cx(s), trackY(s), -s),
     vel: new THREE.Vector3(),
     speed: 0,
-    yaw: riverYaw(s),
+    yaw: trackYaw(s),
     pitch: 0,               // glider flight-path angle
     spin: 0,                // kayak air spin trick angle
     roll: 0, rollT: 0, rollDir: 1,
-    wing: 0,
+    look: { wing: 0, ski: 0, wheels: 0 },
+    fromGlider: false, switchBonus: false, wrongShown: false, wheelRot: 0,
     score: 0, mult: 1,
     time: 0,
     boost: 0, bumpCd: 0, rockCd: 0,
     leftLipAt: null, lipBonus: false,
-    toKayakAt: null,
+    toGroundAt: null,
     stallShown: false,
     rec: [], recT: 0,
     prevS: s,
   };
   shake = 0;
   craft.visible = true;
-  craft.userData.wings.scale.setScalar(0.001);
+  for (const k of ['wings', 'skis', 'wheels']) craft.userData[k].scale.setScalar(0.001);
   camPos.set(game.pos.x, game.pos.y + 4, game.pos.z + 10);
   hud.results.classList.add('hidden');
 }
@@ -200,30 +211,72 @@ function crash(reason) {
 }
 
 // ---------- Transform ----------
+// One button. In the air it swaps between the glider and the ground mode that
+// fits what is below you. On the ground it switches to the mode the surface
+// ahead needs (skis -> wheels where the snow meets the road).
+function groundModeAhead() {
+  const g = game;
+  const f = fwd(g.yaw);
+  for (const d of [0, 15, 30, 50, 75, 100]) {
+    const surf = surfaceAt(g.pos.x + f.x * d, -(g.pos.z + f.z * d));
+    if (surf) return MODE_FOR[surf];
+  }
+  return 'kayak';
+}
+
 function transform() {
   const g = game;
-  if (g.state !== 'air') return;
-  sfx.transform();
-  emit(g.pos, 25, 10, 0x2ec4b6, 4);
-  if (g.mode === 'kayak') {
-    awardSpin();
-    g.mode = 'glider';
-    const hs = Math.hypot(g.vel.x, g.vel.z);
-    g.speed = Math.max(g.vel.length(), 22);
-    g.pitch = Math.max(-0.8, Math.min(0.35, Math.atan2(g.vel.y, hs)));
-    if (hs > 1) g.yaw = Math.atan2(-g.vel.x, -g.vel.z);
-    if (g.leftLipAt !== null && !g.lipBonus) {
-      g.lipBonus = true;
-      const dtl = g.time - g.leftLipAt;
-      if (dtl < 0.45) { addScore(1000, 'PERFECT TRANSFORM', 'gold'); bumpCombo(); sfx.perfect(); }
-      else if (dtl < 1.0) { addScore(500, 'GREAT TRANSFORM', 'green'); bumpCombo(); }
-      else if (dtl < 2.0) { addScore(200, 'Transform'); }
+  if (g.state === 'air') {
+    sfx.transform();
+    emit(g.pos, 25, 10, 0x2ec4b6, 4);
+    const ahead = groundModeAhead();
+    if (g.mode !== 'glider' && ahead !== g.mode) {
+      // Mid-air swap between ground modes, e.g. wheels -> kayak over the lake
+      awardSpin();
+      g.mode = ahead;
+      g.toGroundAt = g.time;
+      g.fromGlider = true;
+    } else if (g.mode !== 'glider') {
+      awardSpin();
+      g.mode = 'glider';
+      const hs = Math.hypot(g.vel.x, g.vel.z);
+      g.speed = Math.max(g.vel.length(), 22);
+      g.pitch = Math.max(-0.8, Math.min(0.35, Math.atan2(g.vel.y, hs)));
+      if (hs > 1) g.yaw = Math.atan2(-g.vel.x, -g.vel.z);
+      if (g.leftLipAt !== null && !g.lipBonus) {
+        g.lipBonus = true;
+        const dtl = g.time - g.leftLipAt;
+        if (dtl < 0.45) { addScore(1000, 'PERFECT TRANSFORM', 'gold'); bumpCombo(); sfx.perfect(); }
+        else if (dtl < 1.0) { addScore(500, 'GREAT TRANSFORM', 'green'); bumpCombo(); }
+        else if (dtl < 2.0) { addScore(200, 'Transform'); }
+      }
+    } else {
+      g.mode = groundModeAhead();
+      g.vel.copy(fwd(g.yaw, g.pitch)).multiplyScalar(g.speed);
+      g.spin = 0;
+      g.toGroundAt = g.time;
+      g.fromGlider = true;
     }
-  } else {
-    g.mode = 'kayak';
-    g.vel.copy(fwd(g.yaw, g.pitch)).multiplyScalar(g.speed);
-    g.spin = 0;
-    g.toKayakAt = g.time;
+    return;
+  }
+  // On the ground or lake
+  const s = -g.pos.z;
+  let want = g.state === 'lake' ? 'kayak' : MODE_FOR[section(s)] || g.mode;
+  // Switching early for the surface just ahead is allowed (and is how you nail the line)
+  if (g.state === 'ground' && want === g.mode) {
+    const nextSurf = section(s + 25);
+    if (nextSurf) want = MODE_FOR[nextSurf];
+  }
+  if (want === g.mode) return;
+  g.mode = want;
+  g.wrongShown = false;
+  sfx.transform();
+  emit(g.pos, 20, 8, 0x2ec4b6, 4);
+  if (!g.switchBonus && want === 'wheels') {
+    g.switchBonus = true;
+    const d = Math.abs(s - ROAD_START);
+    if (d < 8) { addScore(600, 'PERFECT SWITCH', 'gold'); bumpCombo(); sfx.perfect(); }
+    else if (d < 25) { addScore(250, 'GOOD SWITCH', 'green'); }
   }
 }
 
@@ -241,93 +294,124 @@ function awardSpin() {
 }
 
 // ---------- Physics per state ----------
-function updateWater(dt, lake) {
+function updateGround(dt, lake) {
   const g = game;
   const s = -g.pos.z;
-  const target = input.brake ? 8 : (lake ? (input.paddle ? 16 : 6) : 20 + (input.paddle ? 10 : 0)) + (g.boost > 0 ? 18 : 0);
-  g.speed += (target - g.speed) * (g.speed < target ? 0.9 : 0.6) * dt;
-  g.yaw -= input.steer * 1.9 * dt;
-  if (!lake) g.yaw += angDiff(riverYaw(s), g.yaw) * 0.8 * dt;
+  const surf = lake ? 'lake' : section(s);
+  if (!surf) { g.state = 'air'; g.vel.copy(fwd(g.yaw)).multiplyScalar(g.speed); return; }
+  const H = HANDLING[surf];
+  const need = lake ? 'kayak' : MODE_FOR[surf];
+  const early = !lake && MODE_FOR[section(s + 25)] === g.mode; // switched a moment early for the next surface
+  const wrong = g.mode !== need && !early;
+  if (wrong && !g.wrongShown) {
+    g.wrongShown = true;
+    popup(`Wrong gear! ${input.usingPad ? 'A' : 'SPACE'} → ${MODE_LABEL[need]}`, 'red');
+  }
+  let target = input.brake ? H.brake : H.base + (input.paddle ? H.push : 0);
+  if (g.boost > 0) target += 18;
+  if (wrong) target = Math.min(target, 10);
+  g.speed += (target - g.speed) * (g.speed < target ? 0.9 : (wrong ? 2.5 : 0.6)) * dt;
+  g.yaw -= input.steer * H.steer * dt;
+  if (!lake) g.yaw += angDiff(trackYaw(s), g.yaw) * H.align * dt;
   const f = fwd(g.yaw);
   g.pos.x += f.x * g.speed * dt;
   g.pos.z += f.z * g.speed * dt;
   const ns = -g.pos.z;
   g.boost -= dt; g.bumpCd -= dt; g.rockCd -= dt;
 
-  if (!lake) {
-    g.pos.y = waterY(ns);
-    // Banks
-    const off = g.pos.x - cx(ns);
-    const lim = RIVER_HALF - 1.2;
-    if (Math.abs(off) > lim) {
-      g.pos.x = cx(ns) + Math.sign(off) * lim;
-      g.yaw += angDiff(riverYaw(ns), g.yaw) * 0.5;
-      if (g.bumpCd <= 0) { g.speed *= 0.8; g.bumpCd = 0.4; sfx.bump(); shake = 0.3; emit(g.pos, 10, 6); }
-    }
-    // Rocks
-    for (const r of features.rocks) {
-      if (Math.abs(r.s - ns) > 5) continue;
-      const rx = cx(r.s) + r.off, rz = -r.s;
-      const dx = g.pos.x - rx, dz = g.pos.z - rz;
-      const d = Math.hypot(dx, dz);
-      if (d < r.r + 0.9 && g.rockCd <= 0) {
-        g.rockCd = 0.6;
-        g.speed *= 0.35;
-        g.mult = 1;
-        g.pos.x = rx + (dx / (d || 1)) * (r.r + 1);
-        g.pos.z = rz + (dz / (d || 1)) * (r.r + 1);
-        shake = 0.6;
-        sfx.bump();
-        emit(g.pos, 20, 8);
-        popup('OUCH! combo lost', 'red');
-      }
-    }
-    // Gates
-    for (const gt of features.gates) {
-      if (!gt.hit && g.prevS < gt.s && ns >= gt.s) {
-        gt.hit = true;
-        if (Math.abs(g.pos.x - (cx(gt.s) + gt.off)) < gt.w) { addScore(150, 'GATE', 'green'); bumpCombo(); sfx.gate(); }
-        else popup('Missed gate');
-      }
-    }
-    // Rapids
-    for (const rp of features.rapids) {
-      if (ns > rp.s - 1 && ns < rp.s + rp.len && Math.abs(g.pos.x - (cx(ns) + rp.off)) < 4.5) {
-        if (g.boost < 0.5) { popup('RAPIDS!', 'blue'); sfx.gate(); }
-        g.boost = 1.3;
-      }
-    }
-    // Ramps
-    for (const rp of features.ramps) {
-      if (Math.abs(ns - rp.s) < 2.5 && Math.abs(g.pos.x - (cx(rp.s) + rp.off)) < 2.3) {
-        g.state = 'air';
-        g.vel.copy(fwd(g.yaw)).multiplyScalar(g.speed);
-        g.vel.y = 9 + g.speed * 0.18;
-        g.pos.y += 1.5;
-        sfx.jump();
-        popup('AIR! hold ← → to spin');
-        return;
-      }
-    }
-    // Waterfall lip
-    if (ns >= RIVER_END) {
-      g.state = 'air';
-      g.vel.copy(fwd(g.yaw)).multiplyScalar(g.speed + 6);
-      g.vel.y = 3;
-      g.leftLipAt = g.time;
-      sfx.jump();
-      return;
-    }
-    if (g.speed > 14 && Math.random() < 0.4) emit(new THREE.Vector3(g.pos.x - f.x * 2.5, g.pos.y + 0.3, g.pos.z - f.z * 2.5), 1, 3, 0xffffff, 2);
-  } else {
+  if (lake) {
     g.pos.y = LAKE.y;
     if (lakeDist(g.pos.x, ns) > 0.98) {
-      // Shoreline: push back toward the middle
       const dir = new THREE.Vector3(LAKE.x - g.pos.x, 0, -LAKE.s - g.pos.z).normalize();
       g.pos.addScaledVector(dir, 1.5);
       if (g.bumpCd <= 0) { g.speed *= 0.6; g.bumpCd = 0.4; sfx.bump(); }
     }
     if (ns >= FINISH_S) { sfx.perfect(); endRun(true); return; }
+    g.score += g.speed * dt * 2;
+    return;
+  }
+
+  // Ends of sections
+  if (surf === 'water' && ns >= RIVER_END) {
+    g.state = 'air';
+    g.vel.copy(fwd(g.yaw)).multiplyScalar(g.speed + 6);
+    g.vel.y = 3;
+    g.leftLipAt = g.time;
+    sfx.jump();
+    return;
+  }
+  if (surf === 'road' && ns >= ROAD_END) {
+    g.state = 'air';
+    g.vel.copy(fwd(g.yaw)).multiplyScalar(g.speed);
+    g.vel.y = 6 + g.speed * 0.05;
+    sfx.jump();
+    popup('BIG AIR!', 'gold');
+    return;
+  }
+  if (!section(ns)) { g.state = 'air'; g.vel.copy(fwd(g.yaw)).multiplyScalar(g.speed); return; }
+  g.pos.y = trackY(ns);
+
+  // Edges: river banks, snow banks, guard rails
+  const off = g.pos.x - cx(ns);
+  const lim = halfWidth(ns) - 1.2;
+  if (Math.abs(off) > lim) {
+    g.pos.x = cx(ns) + Math.sign(off) * lim;
+    g.yaw += angDiff(trackYaw(ns), g.yaw) * 0.5;
+    if (g.bumpCd <= 0) { g.speed *= surf === 'road' ? 0.85 : 0.8; g.bumpCd = 0.4; sfx.bump(); shake = 0.3; emit(g.pos, 10, 6, surf === 'road' ? 0xffd60a : 0xffffff); }
+  }
+  // Obstacles
+  for (const ob of features.obstacles) {
+    if (Math.abs(ob.s - ns) > 5) continue;
+    const rx = cx(ob.s) + ob.off, rz = -ob.s;
+    const dx = g.pos.x - rx, dz = g.pos.z - rz;
+    const d = Math.hypot(dx, dz);
+    if (d < ob.r + 0.9 && g.rockCd <= 0) {
+      g.rockCd = 0.6;
+      g.speed *= ob.kind === 'cone' ? 0.7 : 0.35;
+      g.mult = 1;
+      g.pos.x = rx + (dx / (d || 1)) * (ob.r + 1);
+      g.pos.z = rz + (dz / (d || 1)) * (ob.r + 1);
+      shake = 0.6;
+      sfx.bump();
+      emit(g.pos, 20, 8, ob.kind === 'cone' ? 0xff7b00 : 0xffffff);
+      popup(ob.kind === 'cone' ? 'Cone! combo lost' : 'OUCH! combo lost', 'red');
+    }
+  }
+  // Gates and slalom flags
+  for (const gt of features.gates) {
+    if (!gt.hit && g.prevS < gt.s && ns >= gt.s) {
+      gt.hit = true;
+      if (Math.abs(g.pos.x - (cx(gt.s) + gt.off)) < gt.w) { addScore(150, gt.kind === 'flag' ? 'SLALOM' : 'GATE', 'green'); bumpCombo(); sfx.gate(); }
+      else popup(gt.kind === 'flag' ? 'Missed flag' : 'Missed gate');
+    }
+  }
+  // Speed boosts
+  for (const bp of features.boosts) {
+    if (ns > bp.s - 1 && ns < bp.s + bp.len && Math.abs(g.pos.x - (cx(ns) + bp.off)) < bp.w) {
+      if (g.boost < 0.5) { popup(bp.kind === 'pad' ? 'BOOST!' : 'RAPIDS!', 'blue'); sfx.gate(); }
+      g.boost = 1.3;
+    }
+  }
+  // Ramps and kickers
+  for (const rp of features.ramps) {
+    if (Math.abs(ns - rp.s) < 2.5 && Math.abs(g.pos.x - (cx(rp.s) + rp.off)) < rp.w) {
+      g.state = 'air';
+      g.vel.copy(fwd(g.yaw)).multiplyScalar(g.speed);
+      g.vel.y = rp.power + g.speed * 0.15;
+      g.pos.y += 1.5;
+      sfx.jump();
+      popup('AIR! hold ← → to spin');
+      return;
+    }
+  }
+  // Spray and carving
+  if (!wrong && g.speed > 14 && Math.random() < 0.4) {
+    const col = surf === 'road' ? 0x8a8a8a : 0xffffff;
+    emit(new THREE.Vector3(g.pos.x - f.x * 2.5, g.pos.y + 0.3, g.pos.z - f.z * 2.5), 1, 3, col, 2);
+  }
+  if (surf === 'snow' && !wrong && Math.abs(input.steer) > 0.5 && g.speed > 20) {
+    g.score += Math.abs(input.steer) * g.speed * dt * 1.5; // carving points
+    if (Math.random() < 0.8) emit(new THREE.Vector3(g.pos.x, g.pos.y + 0.3, g.pos.z), 2, 8, 0xffffff, 4);
   }
   g.score += g.speed * dt * 2;
 }
@@ -370,49 +454,62 @@ function updateGlider(dt) {
   touchdown();
 }
 
+function land(surf) {
+  const g = game;
+  const need = MODE_FOR[surf];
+  const lake = inLake(g.pos.x, -g.pos.z);
+  g.speed = Math.min(lake ? 40 : 90, Math.hypot(g.vel.x, g.vel.z));
+  g.wrongShown = false;
+  if (g.mode === 'glider') {
+    g.mode = need;
+    g.speed *= 0.4;
+    g.mult = 1;
+    popup(`Belly flop! Switch to ${MODE_LABEL[need]} before you land`, 'red');
+  } else {
+    const rem = awardSpin();
+    if (g.mode !== need) {
+      g.speed *= 0.5;
+    } else if (g.fromGlider) {
+      const word = surf === 'water' ? 'SPLASHDOWN' : 'LANDING';
+      if (g.time - g.toGroundAt < 2.0 && rem < 1.0) { addScore(1000, `PERFECT ${word}`, 'gold'); bumpCombo(); sfx.perfect(); }
+      else addScore(300, word[0] + word.slice(1).toLowerCase(), 'blue');
+    } else if (rem > 1.0) {
+      g.speed *= 0.5;
+      popup('Sketchy landing', 'red');
+    }
+  }
+  g.fromGlider = false;
+  if (surf === 'water') { sfx.splash(); emit(g.pos, lake ? 60 : 25, lake ? 14 : 8, 0xffffff, lake ? 12 : 6); }
+  else { sfx.bump(); emit(g.pos, 25, 8, surf === 'snow' ? 0xffffff : 0x8a8a8a, 5); }
+  g.state = lake ? 'lake' : 'ground';
+}
+
 function touchdown() {
   const g = game;
   const s = -g.pos.z;
-  // Back on the river (after a ramp jump)
-  if (s < RIVER_END && g.pos.y <= waterY(s)) {
-    g.pos.y = waterY(s);
-    g.pos.x = cx(s) + Math.max(-RIVER_HALF + 1.2, Math.min(RIVER_HALF - 1.2, g.pos.x - cx(s)));
-    g.speed = Math.hypot(g.vel.x, g.vel.z);
-    if (g.mode === 'glider') { g.mode = 'kayak'; g.speed *= 0.4; popup('Belly flop!', 'red'); g.mult = 1; }
-    const rem = awardSpin();
-    if (rem > 1.0) { g.speed *= 0.5; popup('Sketchy landing', 'red'); }
-    sfx.splash();
-    emit(g.pos, 25, 8);
-    g.state = 'water';
-    return;
-  }
-  // Splashdown on the lake
-  if (inLake(g.pos.x, s) && g.pos.y <= LAKE.y) {
-    g.pos.y = LAKE.y;
-    g.speed = Math.min(40, Math.hypot(g.vel.x, g.vel.z));
-    if (g.mode === 'glider') {
-      g.mode = 'kayak';
-      g.speed *= 0.4;
-      g.mult = 1;
-      popup('Belly flop! Switch to kayak before you hit the water', 'red');
-    } else {
-      const rem = awardSpin();
-      if (g.toKayakAt !== null && g.time - g.toKayakAt < 2.0 && rem < 1.0) { addScore(1000, 'PERFECT SPLASHDOWN', 'gold'); bumpCombo(); sfx.perfect(); }
-      else addScore(300, 'Splashdown', 'blue');
+  if (inLake(g.pos.x, s) && g.pos.y <= LAKE.y) { g.pos.y = LAKE.y; land('water'); return; }
+  const sec = section(s);
+  const ty = trackY(s);
+  if (sec) {
+    const off = g.pos.x - cx(s);
+    const hw = halfWidth(s);
+    // The river is forgiving (you drop between the banks); snow and road need you on them
+    if (sec === 'water' || Math.abs(off) <= hw + 1) {
+      if (g.pos.y <= ty) {
+        g.pos.y = ty;
+        g.pos.x = cx(s) + Math.max(-hw + 1.2, Math.min(hw - 1.2, off));
+        land(sec);
+      }
+      return;
     }
-    sfx.splash();
-    emit(g.pos, 60, 14, 0xffffff, 12);
-    g.state = 'lake';
-    return;
   }
-  // Plunge pool under the falls
   if (Math.hypot(g.pos.x - POOL.x, s - POOL.s) < POOL.r && g.pos.y <= VALLEY_Y) {
     sfx.splash();
     emit(g.pos, 80, 14, 0xffffff, 16);
     crash('TOOK THE PLUNGE!');
     return;
   }
-  if (g.pos.y <= groundH(g.pos.x, g.pos.z) + 0.3) crash('WIPEOUT!');
+  if (g.pos.y <= groundH(g.pos.x, g.pos.z) + 0.3) crash(sec === 'road' ? 'OFF THE ROAD!' : 'WIPEOUT!');
 }
 
 // Rings can be flown through in either mode
@@ -452,8 +549,8 @@ function update(dt) {
     const g = game;
     g.time += dt;
     if (input.transform) transform();
-    if (g.state === 'water') updateWater(dt, false);
-    else if (g.state === 'lake') updateWater(dt, true);
+    if (g.state === 'ground') updateGround(dt, false);
+    else if (g.state === 'lake') updateGround(dt, true);
     else if (g.mode === 'glider') updateGlider(dt);
     else updateAir(dt);
     if (phase === 'play') {
@@ -470,7 +567,7 @@ function recordFrame() {
   const b = craft.userData.body;
   g.rec.push([
     +g.time.toFixed(2), +g.pos.x.toFixed(2), +g.pos.y.toFixed(2), +g.pos.z.toFixed(2),
-    +craft.rotation.y.toFixed(3), +b.rotation.x.toFixed(3), +b.rotation.z.toFixed(3), g.mode === 'glider' ? 1 : 0,
+    +craft.rotation.y.toFixed(3), +b.rotation.x.toFixed(3), +b.rotation.z.toFixed(3), MODE_IDX[g.mode],
   ]);
 }
 
@@ -481,25 +578,38 @@ function syncVisuals(dt, t) {
   const ud = craft.userData;
   craft.visible = phase !== 'over' || craft.visible;
   craft.position.copy(g.pos);
-  const onWater = g.state !== 'air';
-  craft.position.y += onWater ? 0.35 + Math.sin(t * 6) * 0.08 : 0;
-  craft.rotation.y = g.yaw + (g.mode === 'kayak' && g.state === 'air' ? g.spin : 0);
+  const grounded = g.state !== 'air';
+  const surf = g.state === 'lake' ? 'lake' : section(-g.pos.z);
+  const onWater = grounded && (surf === 'water' || surf === 'lake');
+  const lift = { kayak: 0.35, ski: 0.5, wheels: 0.8 }[g.mode] || 0.35;
+  craft.position.y += grounded ? lift + (onWater ? Math.sin(t * 6) * 0.08 : 0) : 0;
+  craft.rotation.y = g.yaw + (g.mode !== 'glider' && g.state === 'air' ? g.spin : 0);
   let pitch = 0, roll = 0;
   if (g.mode === 'glider') { pitch = g.pitch; roll = -input.steer * 0.6 + g.roll; }
-  else if (g.state === 'water') { pitch = -Math.atan(0.15); roll = input.steer * 0.25; }
+  else if (g.state === 'ground') {
+    pitch = -Math.atan(surf === 'snow' ? 0.3 : surf === 'road' ? 0.08 : 0.15);
+    roll = input.steer * (g.mode === 'ski' ? -0.45 : g.mode === 'wheels' ? -0.12 : 0.25); // skis lean into the carve
+  }
   else if (g.state === 'air') pitch = Math.max(-0.8, Math.min(0.6, Math.atan2(g.vel.y, Math.hypot(g.vel.x, g.vel.z)))) * 0.7;
   ud.body.rotation.x += (pitch - ud.body.rotation.x) * Math.min(1, dt * 8);
   ud.body.rotation.z = g.mode === 'glider' && g.rollT > 0 ? roll : ud.body.rotation.z + (roll - ud.body.rotation.z) * Math.min(1, dt * 8);
-  g.wing += ((g.mode === 'glider' ? 1 : 0) - g.wing) * Math.min(1, dt * 12);
-  ud.wings.scale.setScalar(Math.max(0.001, g.wing));
-  ud.paddle.visible = g.wing < 0.5;
+  const lk = g.look, kk = Math.min(1, dt * 12);
+  lk.wing += ((g.mode === 'glider' ? 1 : 0) - lk.wing) * kk;
+  lk.ski += ((g.mode === 'ski' ? 1 : 0) - lk.ski) * kk;
+  lk.wheels += ((g.mode === 'wheels' ? 1 : 0) - lk.wheels) * kk;
+  ud.wings.scale.setScalar(Math.max(0.001, lk.wing));
+  ud.skis.scale.setScalar(Math.max(0.001, lk.ski));
+  ud.wheels.scale.setScalar(Math.max(0.001, lk.wheels));
+  g.wheelRot -= (g.state === 'ground' ? g.speed : 0) / 0.55 * dt;
+  for (const w of ud.wheelSpin) w.rotation.x = g.wheelRot;
+  ud.paddle.visible = g.mode === 'kayak' && lk.wing < 0.5;
   ud.paddle.rotation.z = Math.sin(t * (input.paddle ? 12 : 6)) * 0.5;
   ud.paddle.rotation.y = Math.sin(t * (input.paddle ? 12 : 6) + 1) * 0.3;
 
   // Shadow on whatever is below
   const s = -g.pos.z;
   let below = groundH(g.pos.x, g.pos.z);
-  if (s < RIVER_END && Math.abs(g.pos.x - cx(s)) < RIVER_HALF) below = waterY(s);
+  if (section(s) && Math.abs(g.pos.x - cx(s)) < halfWidth(s)) below = trackY(s);
   if (inLake(g.pos.x, s)) below = LAKE.y;
   shadow.position.set(g.pos.x, below + 0.15, g.pos.z);
   const hgt = g.pos.y - below;
@@ -520,8 +630,11 @@ function syncVisuals(dt, t) {
       ghostCraft.position.set(a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k + 0.3, a[3] + (b[3] - a[3]) * k);
       ghostCraft.rotation.y = a[4];
       ghostCraft.userData.body.rotation.set(a[5], 0, a[6]);
-      ghostCraft.userData.wings.scale.setScalar(a[7] ? 1 : 0.001);
-      ghostCraft.userData.paddle.visible = !a[7];
+      const gm = MODES[a[7]] || 'kayak', gu = ghostCraft.userData;
+      gu.wings.scale.setScalar(gm === 'glider' ? 1 : 0.001);
+      gu.skis.scale.setScalar(gm === 'ski' ? 1 : 0.001);
+      gu.wheels.scale.setScalar(gm === 'wheels' ? 1 : 0.001);
+      gu.paddle.visible = gm === 'kayak';
     }
   }
 
@@ -553,16 +666,24 @@ function syncVisuals(dt, t) {
   hud.mult.className = g.mult > 1 ? 'hot' : '';
   hud.speed.textContent = `${Math.round(sp * 3.6)} km/h`;
   hud.time.textContent = `${g.time.toFixed(1)}s`;
-  hud.mode.textContent = glider ? 'GLIDER' : 'KAYAK';
-  hud.mode.className = glider ? 'glider' : 'kayak';
+  hud.mode.textContent = MODE_LABEL[g.mode];
+  hud.mode.className = g.mode;
   let prompt = '';
   if (phase === 'play') {
-    const pad = input.usingPad;
-    const btn = pad ? 'A' : 'SPACE';
-    if (g.state === 'air' && !glider && g.leftLipAt !== null) prompt = `${btn} → GLIDER!`;
-    else if (glider && s > 1080 && !inLake(g.pos.x, s + 40)) prompt = 'Line up with the lake →';
-    else if (glider && s > 1080) prompt = `${btn} → KAYAK just before splashdown!`;
-    else if (g.state === 'water' && s > RIVER_END - 80) prompt = 'Waterfall ahead! Get ready to transform';
+    const btn = input.usingPad ? 'A' : 'SPACE';
+    const groundSurf = g.state === 'lake' ? 'lake' : g.state === 'ground' ? section(s) : null;
+    const need = groundSurf === 'lake' ? 'kayak' : MODE_FOR[groundSurf];
+    if (groundSurf && need && g.mode !== need) prompt = `${btn} → ${MODE_LABEL[need]}!`;
+    else if (g.state === 'air' && !glider && g.leftLipAt !== null && !g.lipBonus) prompt = `${btn} → GLIDER!`;
+    else if (g.state === 'air' && !glider && groundModeAhead() !== g.mode) prompt = `${btn} → ${MODE_LABEL[groundModeAhead()]} before you land!`;
+    else if (glider) {
+      const ahead = groundModeAhead();
+      const hgt2 = g.pos.y - (trackY(s + 30) ?? (inLake(g.pos.x, s + 30) ? LAKE.y : baseY(s)));
+      if (s > SNOW_START - 200 && s < SNOW_START && g.pos.y < SNOW_Y + 8) prompt = 'Too low! Climb over the ridge ↓';
+      else if (hgt2 < 30 && surfaceAt(g.pos.x, s + 30)) prompt = `${btn} → ${MODE_LABEL[ahead]} just before you land!`;
+    } else if (g.state === 'ground' && section(s) === 'water' && s > RIVER_END - 80) prompt = 'Waterfall ahead! Get ready to transform';
+    else if (g.state === 'ground' && g.mode === 'ski' && s > ROAD_START - 60) prompt = `Road ahead! ${btn} → WHEELS at the line`;
+    else if (g.state === 'ground' && section(s) === 'road' && s > ROAD_END - 120) prompt = 'Big jump ahead! Splash down in the lake';
   }
   hud.prompt.textContent = prompt;
   hud.count.textContent = phase === 'countdown' ? Math.ceil(countdown) : '';
