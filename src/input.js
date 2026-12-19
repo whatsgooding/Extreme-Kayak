@@ -15,6 +15,7 @@ const dead = (v) => (Math.abs(v) < 0.15 ? 0 : v);
 export const input = {
   steer: 0, pitch: 0, paddle: false, brake: false,
   transform: false, restart: false, start: false, rollL: false, rollR: false,
+  grab: false, pause: false, mute: false,
   usingPad: false,
 };
 
@@ -31,6 +32,9 @@ export function pollInput() {
   let start = once('Space', 'Enter');
   let rollL = once('KeyQ');
   let rollR = once('KeyE');
+  let grab = k('KeyQ', 'KeyE');
+  let pause = once('KeyP', 'Escape');
+  const mute = once('KeyM');
 
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
   const pad = [...pads].find((p) => p && p.connected);
@@ -44,10 +48,12 @@ export function pollInput() {
     paddle = paddle || b(7) || sy < -0.5 || b(2);
     brake = brake || b(6) || sy > 0.5;
     transform = transform || edge(0);
-    restart = restart || edge(9) || edge(8);
+    restart = restart || edge(8);
+    pause = pause || edge(9);
     start = start || edge(0) || edge(9);
     rollL = rollL || edge(4);
     rollR = rollR || edge(5);
+    grab = grab || b(4) || b(5);
     prevPad = {};
     pad.buttons.forEach((_, i) => (prevPad[i] = b(i)));
   }
@@ -55,7 +61,7 @@ export function pollInput() {
   Object.assign(input, {
     steer: Math.max(-1, Math.min(1, steer)),
     pitch: Math.max(-1, Math.min(1, pitch)),
-    paddle, brake, transform, restart, start, rollL, rollR,
+    paddle, brake, transform, restart, start, rollL, rollR, grab, pause, mute,
   });
   pressedOnce.clear();
   return input;

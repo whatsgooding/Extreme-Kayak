@@ -75,34 +75,68 @@ export function makeCraft({ ghost = false } = {}) {
   skis.scale.set(0.001, 0.001, 0.001);
   body.add(skis);
 
-  // Wheels (road mode)
+  // Inline rollerblade (road mode): one row of wheels under the keel
   const wheels = new THREE.Group();
-  const tyreMat = mat(0x1b1b1b, extra);
-  const rimMat = mat(ghost ? 0x88ccff : 0xc0c0c0, extra);
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.32, 4.6), mat(ghost ? 0x88ccff : 0x222222, extra));
+  frame.position.y = -0.38;
+  wheels.add(frame);
+  const wheelGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.18, 12);
+  wheelGeo.rotateZ(Math.PI / 2);
+  const hubGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.22, 6);
+  hubGeo.rotateZ(Math.PI / 2);
+  const wheelMat = mat(ghost ? 0x88ccff : 0x39ff14, extra);
+  const hubMat = mat(0xeeeeee, extra);
   const spin = [];
-  for (const z of [-1.6, 1.5]) {
-    for (const side of [-1, 1]) {
-      const w = new THREE.Group();
-      const tyre = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.35, 10), tyreMat);
-      tyre.rotation.z = Math.PI / 2;
-      const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.38, 6), rimMat);
-      rim.rotation.z = Math.PI / 2;
-      w.add(tyre, rim);
-      w.position.set(side * 0.95, -0.25, z);
-      wheels.add(w);
-      spin.push(w);
-    }
-  }
-  const axleMat = mat(0x555555, extra);
-  for (const z of [-1.6, 1.5]) {
-    const axle = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.12, 0.12), axleMat);
-    axle.position.set(0, -0.25, z);
-    wheels.add(axle);
+  for (let i = 0; i < 6; i++) {
+    const w = new THREE.Group();
+    w.add(new THREE.Mesh(wheelGeo, wheelMat), new THREE.Mesh(hubGeo, hubMat));
+    w.position.set(0, -0.62, -1.9 + i * 0.76);
+    wheels.add(w);
+    spin.push(w);
   }
   wheels.scale.set(0.001, 0.001, 0.001);
   body.add(wheels);
 
-  root.userData = { body, paddle, wings, hull, skis, wheels, wheelSpin: spin };
+  // Bobsled: steel runners and a pointed nose cowl
+  const sled = new THREE.Group();
+  const runMat = mat(ghost ? 0x88ccff : 0xd0d4da, extra);
+  for (const side of [-1, 1]) {
+    const run = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 4.8), runMat);
+    run.position.set(side * 0.62, -0.42, 0);
+    const curl = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.6), runMat);
+    curl.position.set(0, 0.18, -2.5);
+    curl.rotation.x = 0.7;
+    run.add(curl);
+    sled.add(run);
+    const strut = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.35, 0.1), runMat);
+    strut.position.set(side * 0.62, -0.25, 0);
+    sled.add(strut);
+  }
+  const cowl = new THREE.Mesh(new THREE.SphereGeometry(0.85, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2), mat(ghost ? 0x88ccff : 0xd00000, extra));
+  cowl.scale.set(1, 0.7, 1.9);
+  cowl.position.set(0, 0.05, -1.3);
+  sled.add(cowl);
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.1, 0.1), runMat);
+  bar.position.set(0, 0.4, 2.2);
+  sled.add(bar);
+  sled.scale.set(0.001, 0.001, 0.001);
+  body.add(sled);
+
+  // Surfboard (ocean mode)
+  const board = new THREE.Group();
+  const deckGeo = new THREE.SphereGeometry(1, 12, 6);
+  const deckMesh = new THREE.Mesh(deckGeo, mat(ghost ? 0x88ccff : 0xfff1d0, extra));
+  deckMesh.scale.set(0.95, 0.12, 3.4);
+  deckMesh.position.y = -0.4;
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.05, 6), mat(ghost ? 0x88ccff : 0xff006e, extra));
+  stripe.position.y = -0.27;
+  const boardFin = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.5, 0.5), mat(0x222222, extra));
+  boardFin.position.set(0, -0.7, 2.6);
+  board.add(deckMesh, stripe, boardFin);
+  board.scale.set(0.001, 0.001, 0.001);
+  body.add(board);
+
+  root.userData = { body, paddle, wings, hull, skis, wheels, sled, board, wheelSpin: spin };
   return root;
 }
 

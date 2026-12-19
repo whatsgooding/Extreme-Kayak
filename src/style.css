@@ -13,9 +13,12 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #8fd3ff; fon
 #mode.kayak { background: #ff5a1fcc; }
 #mode.glider { background: #2ec4b6cc; }
 #mode.ski { background: #4361eecc; }
-#mode.wheels { background: #7b2cbfcc; }
-#restartBtn { position: absolute; top: 14px; right: 20px; pointer-events: auto; font: 700 15px inherit; font-family: inherit; color: #fff; background: #0005; border: 2px solid #fff8; border-radius: 8px; padding: 5px 12px; cursor: pointer; }
-#restartBtn:hover { background: #0008; }
+#mode.wheels { background: #39b014cc; }
+#mode.bobsled { background: #d00000cc; }
+#mode.surf { background: #ff006ecc; }
+#buttons { position: absolute; top: 14px; right: 20px; display: flex; gap: 8px; }
+#buttons button { pointer-events: auto; font: 700 14px inherit; font-family: inherit; color: #fff; background: #0005; border: 2px solid #fff8; border-radius: 8px; padding: 5px 12px; cursor: pointer; }
+#buttons button:hover { background: #0008; }
 #prompt { position: absolute; bottom: 90px; width: 100%; text-align: center; font-size: 30px; font-weight: 900; color: #ffd60a; animation: pulse 0.6s infinite alternate; }
 #countdown { position: absolute; top: 38%; width: 100%; text-align: center; font-size: 120px; font-weight: 900; }
 #popups { position: absolute; top: 28%; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 4px; }
@@ -41,3 +44,31 @@ td:first-child { font-weight: 700; color: #ffd60a; }
 #results .big { font-size: 80px; font-weight: 900; }
 #results .newbest { color: #80ffdb; font-weight: 800; margin-top: 8px; font-size: 20px; }
 #results .hint { margin-top: 18px; font-size: 20px; animation: pulse 0.6s infinite alternate; }
+
+#speedlines { position: fixed; inset: 0; pointer-events: none; }
+#flash { position: fixed; inset: 0; pointer-events: none; opacity: 0; }
+#flash.show { animation: flash 0.35s ease-out; }
+@keyframes flash { 0% { opacity: 0.45; } 100% { opacity: 0; } }
+#flow { font-size: 20px; font-weight: 900; color: #c77dff; text-shadow: 0 0 10px #c77dff88, 0 2px 0 #0006; }
+.popup.flow { color: #c77dff; font-size: 34px; }
+#progress { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); width: min(44vw, 520px); height: 10px; display: flex; border-radius: 6px; overflow: visible; box-shadow: 0 2px 0 #0004; }
+#progress .seg { height: 100%; opacity: 0.85; }
+#progress .seg:first-child { border-radius: 6px 0 0 6px; }
+#progress .seg:last-of-type { border-radius: 0 6px 6px 0; }
+#progMe, #progGhost { position: absolute; top: -4px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; border: 3px solid #fff; }
+#progMe { background: #ff5a1f; z-index: 2; }
+#progGhost { background: #88ccff; opacity: 0.7; display: none; }
+#banner { position: absolute; top: 16%; width: 100%; text-align: center; font-size: 64px; font-weight: 900; font-style: italic; letter-spacing: 3px; opacity: 0; color: #fff; }
+#banner.show { animation: bannerIn 2s ease-out forwards; }
+@keyframes bannerIn { 0% { opacity: 0; transform: translateX(-60px) skewX(-12deg); } 15% { opacity: 1; transform: translateX(0) skewX(-12deg); } 75% { opacity: 1; } 100% { opacity: 0; transform: translateX(60px) skewX(-12deg); } }
+#trick { position: absolute; top: 62%; width: 100%; text-align: center; font-size: 26px; font-weight: 900; color: #80ffdb; }
+.route { display: flex; gap: 6px; margin-bottom: 18px; flex-wrap: wrap; justify-content: center; }
+.route span { background: var(--c); padding: 4px 12px; border-radius: 20px; font-weight: 800; font-size: 15px; }
+.route span + span::before { content: ''; }
+#results .grade { font-size: 110px; font-weight: 900; line-height: 1; margin: 6px 0; }
+.gS { color: #ffd60a; text-shadow: 0 0 30px #ffd60a; } .gA { color: #80ffdb; } .gB { color: #a2d2ff; } .gC { color: #ddd; }
+.breakdown { margin: 10px auto; font-size: 17px; }
+.breakdown td:first-child { color: #fff; font-weight: 600; opacity: 0.85; }
+.breakdown td:last-child { text-align: right; font-weight: 800; color: #ffd60a; }
+#pause h2 { font-size: 60px; margin: 0 0 10px; }
+@media (max-width: 760px) { #progress { top: 56px; width: 80vw; } #banner { font-size: 40px; } #buttons button { font-size: 12px; padding: 4px 8px; } }

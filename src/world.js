@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import {
-  cx, cxSlope, waterY, groundH, rng, inLake, lakeDist, baseY, trackY, section,
-  RIVER_END, RIVER_HALF, LIP_Y, VALLEY_Y, LAKE, POOL, FINISH_S, COURSE_END,
-  SNOW_START, SNOW_HALF, ROAD_START, ROAD_END, ROAD_HALF,
+  cx, cxSlope, waterY, groundH, rng, baseY, trackY, section, halfWidth, chuteProfile, oceanY,
+  RIVER_END, RIVER_HALF, LIP_Y, VALLEY_Y, POOL, FINISH_S, COURSE_END,
+  SNOW_START, SNOW_HALF, ROAD_START, ROAD_END, ROAD_HALF, BOB_START, BOB_HALF,
+  OCEAN_START, OCEAN_END, OCEAN_Y, OCEAN_HALF, SWITCH_LINES,
 } from './course.js';
 import { makeRock, makeBuoy, makeRamp, makeRing, makeTree, makeCone, makeFlag } from './models.js';
 
@@ -55,7 +56,7 @@ export function buildWorld(scene, features) {
       else if (slope > 4.5) c.copy(rock);
       else if (snowy) c.copy(snow);
       else if (sec === 'road' && d < ROAD_HALF + 3) c.copy(gravel);
-      else if ((s < RIVER_END && d < RIVER_HALF + 3) || lakeDist(x, s) < 1.08) c.copy(sand);
+      else if ((s < RIVER_END && d < RIVER_HALF + 3) || (s > FINISH_S && d < OCEAN_HALF + 20)) c.copy(sand);
       else c.copy(grass[(q * 7 + r * 13) % 3]);
       col[i] = c.r; col[i + 1] = c.g; col[i + 2] = c.b;
     }
@@ -108,8 +109,9 @@ export function buildWorld(scene, features) {
     const h = groundH(x, -s);
     const d = Math.abs(x - cx(s));
     if (s < RIVER_END && d < RIVER_HALF + 4) continue;
-    if (section(s) && d < (section(s) === 'snow' ? SNOW_HALF + 3 : ROAD_HALF + 5)) continue;
-    if (lakeDist(x, s) < 1.15) continue;
+    if (section(s) && d < halfWidth(s) + 5) continue;
+    if (s > OCEAN_START - 20 && s < FINISH_S + 60 && d < OCEAN_HALF + 12) continue;
+    if (s > BOB_START - 10 && s < ROAD_START && d < BOB_HALF + 6) continue;
     if (Math.hypot(x - POOL.x, s - POOL.s) < POOL.r * 1.2) continue;
     if (h > baseY(s) + 60) continue;
     if (Math.abs(groundH(x + 2, -s) - h) > 3) continue;
@@ -275,7 +277,9 @@ export function buildWorld(scene, features) {
     ramp.rotation.y = yawAt(ROAD_END - 1);
     ramp.rotation.x = Math.atan(0.08);
     scene.add(ramp);
-    // Signs where the snow meets the road
+  }
+  // Signs at the lines where you switch modes on the ground
+  for (const line of SWITCH_LINES) {
     for (const side of [-1, 1]) {
       const sign = new THREE.Group();
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 5), lambert({ color: 0x666666 }));
@@ -283,7 +287,8 @@ export function buildWorld(scene, features) {
       const board = new THREE.Mesh(new THREE.BoxGeometry(3, 1.6, 0.2), lambert({ color: 0xffd60a }));
       board.position.y = 5;
       sign.add(pole, board);
-      sign.position.set(cx(ROAD_START) + side * (ROAD_HALF + 3), trackY(ROAD_START), -ROAD_START);
+      const w = line === ROAD_START ? ROAD_HALF + 3 : BOB_HALF + 3;
+      sign.position.set(cx(line) + side * w, trackY(line) + (line === BOB_START ? 0 : 0), -line);
       scene.add(sign);
     }
   }
@@ -316,24 +321,132 @@ export function buildWorld(scene, features) {
   scene.add(fall);
   animated.push((t) => { wtex.offset.y = t * 1.6; });
 
-  // Plunge pool + lake
+  // Plunge pool under the waterfall
   const waterMat = lambert({ color: 0x1e88d8, transparent: true, opacity: 0.9 });
   const pool = new THREE.Mesh(new THREE.CircleGeometry(POOL.r, 20), waterMat);
   pool.rotation.x = -Math.PI / 2;
   pool.position.set(POOL.x, VALLEY_Y, -POOL.s);
   scene.add(pool);
-  const lake = new THREE.Mesh(new THREE.CircleGeometry(1, 40), waterMat);
-  lake.rotation.x = -Math.PI / 2;
-  lake.scale.set(LAKE.rx * 1.08, LAKE.rs * 1.08, 1);
-  lake.position.set(LAKE.x, LAKE.y, -LAKE.s);
-  scene.add(lake);
 
-  // Finish arch on the lake
+  // Bobsled ice chute: a U-shaped ribbon with white lips
+  {
+    const RS = 2, C = 20;
+    const rows = Math.ceil((ROAD_START - BOB_START) / RS) + 1;
+    const p = new Float32Array(rows * (C + 1) * 3);
+    const ix = [];
+    for (let r = 0; r < rows; r++) {
+      const s = Math.min(ROAD_START, BOB_START + r * RS);
+      for (let k = 0; k <= C; k++) {
+        const off = (k / C * 2 - 1) * BOB_HALF;
+        const i = (r * (C + 1) + k) * 3;
+        p[i] = cx(s) + off; p[i + 1] = trackY(s) + chuteProfile(off) + 0.02; p[i + 2] = -s;
+      }
+      if (r < rows - 1) for (let k = 0; k < C; k++) {
+        const a = r * (C + 1) + k, b = a + 1, d = a + C + 1, e = d + 1;
+        ix.push(a, b, d, b, e, d);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+    g.setIndex(ix);
+    g.computeVertexNormals();
+    scene.add(new THREE.Mesh(g, lambert({ color: 0xbfe9ff, side: THREE.DoubleSide })));
+    const lipGeo = new THREE.BoxGeometry(0.5, 0.5, RS * 1.05);
+    const lips = new THREE.InstancedMesh(lipGeo, lambert({ color: 0xffffff }), rows * 2);
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    let n = 0;
+    for (let r = 0; r < rows; r++) {
+      const s = BOB_START + r * RS;
+      q.setFromAxisAngle(up, yawAt(s));
+      for (const side of [-1, 1]) {
+        m4.compose(v.set(cx(s) + side * BOB_HALF, trackY(s) + chuteProfile(BOB_HALF) + 0.2, -s), q, one);
+        lips.setMatrixAt(n++, m4);
+      }
+    }
+    lips.count = n;
+    scene.add(lips);
+  }
+
+  // Ocean: an animated grid of rolling waves
+  {
+    const W = 48, STEP = 4;
+    const rows = Math.ceil((OCEAN_END + 40 - (OCEAN_START - 30)) / STEP) + 1;
+    const p = new Float32Array(rows * (W + 1) * 3);
+    const ix = [];
+    const x0s = [];
+    for (let r = 0; r < rows; r++) {
+      const s = OCEAN_START - 30 + r * STEP;
+      x0s.push(s);
+      for (let k = 0; k <= W; k++) {
+        const i = (r * (W + 1) + k) * 3;
+        p[i] = cx(Math.min(s, OCEAN_END)) + (k / W * 2 - 1) * (OCEAN_HALF + 40);
+        p[i + 1] = OCEAN_Y; p[i + 2] = -s;
+      }
+      if (r < rows - 1) for (let k = 0; k < W; k++) {
+        const a = r * (W + 1) + k, b = a + 1, d = a + W + 1, e = d + 1;
+        ix.push(a, b, d, b, e, d);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+    g.setIndex(ix);
+    const col = new Float32Array(p.length);
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const ocean = new THREE.Mesh(g, lambert({ vertexColors: true, transparent: true, opacity: 0.93 }));
+    scene.add(ocean);
+    const deep = new THREE.Color(0x0077b6), foam = new THREE.Color(0xe0fbfc), tmp = new THREE.Color();
+    let acc = 0;
+    animated.push((t, cam, dt, gt) => {
+      // Only animate when the camera is near the ocean
+      if (-cam.position.z < OCEAN_START - 400) return;
+      acc += dt;
+      if (acc < 1 / 40) return;
+      acc = 0;
+      for (let r = 0; r < rows; r++) {
+        const s = x0s[r];
+        for (let k = 0; k <= W; k++) {
+          const i = (r * (W + 1) + k) * 3;
+          const y = oceanY(p[i], Math.max(OCEAN_START, Math.min(s, OCEAN_END - 1)), gt);
+          p[i + 1] = y;
+          const f = Math.max(0, Math.min(1, (y - OCEAN_Y - 2.6) / 2));
+          tmp.copy(deep).lerp(foam, f);
+          col[i] = tmp.r; col[i + 1] = tmp.g; col[i + 2] = tmp.b;
+        }
+      }
+      g.attributes.position.needsUpdate = true;
+      g.attributes.color.needsUpdate = true;
+      g.computeVertexNormals();
+    });
+  }
+
+  // Palm trees on the beach
+  for (let i = 0; i < 26; i++) {
+    const s = FINISH_S + 40 + R() * 90;
+    const x = cx(s) + (R() * 2 - 1) * 110;
+    const h = groundH(x, -s);
+    if (h < OCEAN_Y + 0.5) continue;
+    const palm = new THREE.Group();
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.45, 8, 5), lambert({ color: 0x9c6b3c }));
+    trunk.position.y = 4;
+    trunk.rotation.z = 0.15;
+    palm.add(trunk);
+    for (let j = 0; j < 5; j++) {
+      const leaf = new THREE.Mesh(new THREE.BoxGeometry(4, 0.1, 0.9), lambert({ color: 0x2a9d3f }));
+      leaf.position.set(0.6, 8, 0);
+      leaf.rotation.set(0, (j / 5) * Math.PI * 2, -0.35);
+      leaf.geometry.translate(2, 0, 0);
+      palm.add(leaf);
+    }
+    palm.position.set(x, h, -s);
+    scene.add(palm);
+  }
+
+  // Finish arch over the surf
   const fin = new THREE.Group();
   const poleMat = lambert({ color: 0xffffff });
   for (const sd of [-1, 1]) {
-    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 26, 6), poleMat);
-    p.position.set(sd * 30, 13, 0);
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 30, 6), poleMat);
+    p.position.set(sd * 45, 13, 0);
     fin.add(p);
   }
   const cc = document.createElement('canvas');
@@ -343,10 +456,10 @@ export function buildWorld(scene, features) {
     g3.fillStyle = (i + j) % 2 ? '#111' : '#fff';
     g3.fillRect(i * 8, j * 8, 8, 8);
   }
-  const banner = new THREE.Mesh(new THREE.BoxGeometry(62, 4, 0.5), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cc) }));
-  banner.position.y = 24;
+  const banner = new THREE.Mesh(new THREE.BoxGeometry(92, 4, 0.5), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cc) }));
+  banner.position.y = 26;
   fin.add(banner);
-  fin.position.set(LAKE.x, LAKE.y, -FINISH_S);
+  fin.position.set(cx(FINISH_S), OCEAN_Y - 2, -FINISH_S);
   scene.add(fin);
 
   // Rings
@@ -401,8 +514,7 @@ export function buildWorld(scene, features) {
   }
 
   return {
-    update(t, cam, dt) { for (const f of animated) f(t, cam, dt); },
+    update(t, cam, dt, gameTime = t) { for (const f of animated) f(t, cam, dt, gameTime); },
   };
 }
 
-export { inLake };

@@ -4,38 +4,52 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Extreme Kayak</title>
-    <meta name="claude:search" content="A low-poly 3D arcade game in the browser. Paddle a kayak down a river, launch off a waterfall into a glider, land on skis to carve a snowy slope, switch to wheels for a mountain road, then jump and splash down in a lake to finish. Scores tricks, perfect transforms and speed, with a ghost of your best run. Similar to downhill extreme sports racers." />
+    <meta name="claude:search" content="A low-poly 3D arcade game in the browser. Paddle a kayak down a river, launch off a waterfall into a glider, carve a ski slope, race a bobsled ice chute, rollerblade a mountain road, then surf ocean waves to the beach. Flips, spins and grabs score points, with a ghost of your best run. Scores tricks, perfect transforms and speed, with a ghost of your best run. Similar to downhill extreme sports racers." />
   </head>
   <body>
     <div id="app"></div>
+    <canvas id="speedlines"></canvas>
+    <div id="flash"></div>
     <div id="hud">
-      <div id="tl"><div id="score">0</div><div id="mult">x1.0</div></div>
+      <div id="tl"><div id="score">0</div><div id="mult">x1.0</div><div id="flow"></div></div>
       <div id="tr"><div id="time">0.0s</div><div id="speed">0 km/h</div><div id="best">Best —</div></div>
+      <div id="progress"><div id="progGhost" title="Ghost of your best run"></div><div id="progMe"></div></div>
       <div id="mode" class="kayak">KAYAK</div>
-      <button id="restartBtn" title="Restart (R)">↻ Restart</button>
+      <div id="buttons">
+        <button id="muteBtn" title="Sound (M)">🔊 Sound on (M)</button>
+        <button id="pauseBtn" title="Pause (P / Esc)">❚❚ Pause</button>
+        <button id="restartBtn" title="Restart (R)">↻ Restart</button>
+      </div>
+      <div id="banner"></div>
+      <div id="trick"></div>
       <div id="popups"></div>
       <div id="prompt"></div>
       <div id="countdown"></div>
     </div>
     <div id="title" class="overlay">
       <h1>EXTREME KAYAK</h1>
-      <p class="tag">River. Waterfall. Sky. Snow. Road. Lake. One craft that transforms for all of it.</p>
+      <p class="tag">One craft. Six ways to ride it. River, sky, snow, ice, road and surf.</p>
+      <div class="route">
+        <span style="--c:#1e88d8">Kayak</span><span style="--c:#2ec4b6">Glider</span><span style="--c:#4361ee">Skis</span><span style="--c:#d00000">Bobsled</span><span style="--c:#39b014">Rollerblade</span><span style="--c:#ff006e">Surf</span>
+      </div>
       <table>
         <tr><th></th><th>Keyboard</th><th>Gamepad</th></tr>
-        <tr><td>Steer</td><td>← → / A D</td><td>Left stick / D-pad</td></tr>
-        <tr><td>Go faster / dive</td><td>↑ / W</td><td>Stick up / RT</td></tr>
-        <tr><td>Brake / climb</td><td>↓ / S</td><td>Stick down / LT</td></tr>
+        <tr><td>Steer / spin in the air</td><td>← → / A D</td><td>Left stick</td></tr>
+        <tr><td>Go faster · dive · frontflip</td><td>↑ / W</td><td>Stick up / RT</td></tr>
+        <tr><td>Brake · climb · backflip</td><td>↓ / S</td><td>Stick down / LT</td></tr>
         <tr><td>Transform</td><td>Space</td><td>A</td></tr>
-        <tr><td>Barrel roll (glider)</td><td>Q / E</td><td>LB / RB</td></tr>
-        <tr><td>Restart</td><td>R</td><td>Start</td></tr>
+        <tr><td>Grab (air) · barrel roll (glider)</td><td>Q / E</td><td>LB / RB</td></tr>
+        <tr><td>Pause · restart · sound</td><td>P · R · M</td><td>Start · Back</td></tr>
       </table>
-      <p class="tips">Kayak the river, then press <b>Space</b> as you leave the waterfall to become a glider.<br />
-        Fly through rings, then switch to <b>skis</b> just before you land on the snow. Carve through the flags.<br />
-        Switch to <b>wheels</b> right at the line where the snow meets the road, hit the boost pads,<br />
-        and launch off the end. Switch to <b>kayak</b> before you splash into the lake. Spin with ← → in the air.</p>
+      <p class="tips">Space always switches to the mode the terrain needs. Time it well for <b>PERFECT</b> bonuses,<br />
+        and chain perfect switches for <b>FLOW</b>. Land your flips and spins straight or you'll bail.</p>
       <p class="start">Press <b>Space</b> / <b>A</b> or click to start</p>
     </div>
     <div id="results" class="overlay hidden"></div>
+    <div id="pause" class="overlay hidden">
+      <h2>PAUSED</h2>
+      <p>Press <b>P</b> / <b>Esc</b> / <b>Start</b> or click to keep going · <b>R</b> to restart</p>
+    </div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

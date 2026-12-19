@@ -2,42 +2,39 @@
 
 An arcade downhill run in the browser with one craft that transforms for every
 terrain: kayak down a river, launch off a waterfall and glide through rings,
-land on skis and carve a snowy slope, switch to wheels for a winding mountain
-road, then jump off the end and splash down in the lake at the finish.
+carve a ski slope, race a banked bobsled chute, rollerblade a mountain road,
+then jump into the ocean and surf the waves to the beach.
 
 | Section | Mode | What's there |
 | --- | --- | --- |
 | River | Kayak | Rocks, buoy gates, rapids, log ramps |
-| Valley | Glider | Rings, thermals, a ridge to clear |
-| Ski slope | Skis | Slalom flags, snow kickers, trees |
-| Mountain road | Wheels | Boost pads, cones, guard rails, big final jump |
-| Lake | Kayak | Finish arch |
-
-**Play:** https://whatsgooding.github.io/Extreme-Kayak/
+| Sky | Glider | Rings, thermals, barrel rolls, a ridge to clear |
+| Ski slope | Skis | Slalom flags, snow kickers, trees, carving |
+| Ice chute | Bobsled | Banked turns that push you up the walls |
+| Mountain road | Rollerblade (one inline row of wheels) | Boost pads, cones, guard rails, big final jump |
+| Ocean | Surf | Rolling waves: carve down faces for speed, pop off crests for air |
 
 ## Controls
 
 | Action | Keyboard | Gamepad |
 | --- | --- | --- |
-| Steer | ← → / A D | Left stick / D-pad |
-| Go faster / dive (glider) | ↑ / W | Stick up / RT |
-| Brake / climb (glider) | ↓ / S | Stick down / LT |
-| Transform (one button: picks the mode the terrain needs) | Space | A |
-| Barrel roll (glider) | Q / E | LB / RB |
-| Restart | R | Start |
+| Steer · spin in the air | ← → / A D | Left stick / D-pad |
+| Go faster · dive (glider) · frontflip (air) | ↑ / W | Stick up / RT |
+| Brake · climb (glider) · backflip (air) | ↓ / S | Stick down / LT |
+| Transform (picks the mode the terrain needs) | Space | A |
+| Grab (air) · barrel roll (glider) | Q / E | LB / RB |
+| Pause · restart · sound on/off | P or Esc · R · M | Start · Back |
 
 ## Scoring
 
-- Distance and speed earn points as you go.
-- Gates (paddle between the buoys), ramp spins (hold ← → in the air) and rings add bonuses.
-- Transform within half a second of leaving the waterfall for a **PERFECT** bonus.
-- Switch to the right ground mode less than 2 seconds before touching down for a **PERFECT LANDING** (or **SPLASHDOWN**).
-- Switch to wheels within a few metres of where the snow meets the road for a **PERFECT SWITCH**.
-- Riding in the wrong mode (skis on asphalt, wheels on snow) slows you right down.
-- Carving hard on the snow earns extra points.
-- Each bonus raises the combo multiplier (up to x4). Hitting a rock resets it.
-- Finishing under 95 seconds adds a time bonus.
-- Your best run is saved in the browser and replays as a ghost.
+- **Distance** – points for speed and distance.
+- **Tricks** – spins, flips and grabs, scored when you land. Mixing trick types in one jump pays 1.5×. Land crooked and you **bail**, losing the tricks, your speed and your combo.
+- **Gates, flags & rings** – river gates, slalom flags and rings in the sky.
+- **Transforms & flow** – a **PERFECT** transform right off the waterfall, **PERFECT LANDING / SPLASHDOWN** when you switch less than 2 s before touching down, and **PERFECT SWITCH** at the snow→ice and ice→road lines. Chaining perfects builds **FLOW** for growing bonuses.
+- **Style** – carving on snow, riding high on the bobsled walls, surfing down wave faces.
+- **Time bonus** – finishing under 100 seconds.
+- Bonuses raise the multiplier up to x4; hitting a rock, tree or cone resets it. The results screen shows the breakdown and a grade (S / A / B / C).
+- Your best run is saved in the browser and replays as a ghost, also shown on the progress bar.
 
 ## Development
 
@@ -58,4 +55,4 @@ once in the repo's Settings → Pages.
 - `src/main.js` – game loop, physics for each mode, scoring, camera, HUD, ghost replay
 - `src/models.js` – placeholder models for the craft and props
 - `src/input.js` – keyboard and gamepad input
-- `src/audio.js` – procedural WebAudio sound effects (no audio files needed)
+- `src/audio.js` – procedural WebAudio music, surface sounds and effects (no audio files needed)
